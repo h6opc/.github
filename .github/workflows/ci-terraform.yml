@@ -129,8 +129,10 @@ jobs:
               plan_out="$RUNNER_TEMP/tf-plan-$(printf '%s' "$dir" | tr '/.' '__').txt"
               terraform -chdir="$dir" plan -lock=false -input=false -no-color | tee "$plan_out"
               {
+                # shellcheck disable=SC2016
                 printf '### Terraform plan (`%s`)\n\n```text\n' "$dir"
                 tail -n 120 "$plan_out"
+                # shellcheck disable=SC2016
                 printf '\n```\n\n'
               } >> "$GITHUB_STEP_SUMMARY"
             fi

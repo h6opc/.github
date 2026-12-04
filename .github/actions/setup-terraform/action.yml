@@ -1,0 +1,76 @@
+name: Setup Terraform
+description: Install pinned Terraform CLI with automation defaults and optional plugin cache / mirror.
+
+inputs:
+  terraform-version:
+    description: Exact Terraform version to install.
+    required: false
+    default: '1.15.8'
+  terraform-wrapper:
+    description: Enable hashicorp/setup-terraform stdout/stderr wrapper script.
+    required: false
+    default: 'false'
+  plugin-cache-dir:
+    description: Optional Terraform plugin cache directory (defaults to existing runner TF_PLUGIN_CACHE_DIR if set).
+    required: false
+    default: ''
+  filesystem-mirror-dir:
+    description: Optional local provider filesystem_mirror directory (for custom h6opc providers).
+    required: false
+    default: ''
+
+outputs:
+  terraform-version:
+    description: Configured Terraform version.
+    value: ${{ inputs.terraform-version }}
+  plugin-cache-dir:
+    description: Resolved TF_PLUGIN_CACHE_DIR value.
+    value: ${{ steps.configure.outputs.plugin-cache-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: ${{ inputs.terraform-wrapper }}
+
+    - name: Configure Terraform automation environment
+      id: configure
+      shell: bash
+      env:
+        INPUT_PLUGIN_CACHE_DIR: ${{ inputs.plugin-cache-dir }}
+        INPUT_FILESYSTEM_MIRROR_DIR: ${{ inputs.filesystem-mirror-dir }}
+      run: |
+        set -euo pipefail
+        printf 'TF_IN_AUTOMATION=true\nTF_INPUT=0\n' >> "$GITHUB_ENV"
+
+        cache_dir="$INPUT_PLUGIN_CACHE_DIR"
+        if [[ -z "$cache_dir" && -n "${TF_PLUGIN_CACHE_DIR:-}" ]]; then
+          cache_dir="$TF_PLUGIN_CACHE_DIR"
+        fi
+        if [[ -n "$cache_dir" ]]; then
+          mkdir -p "$cache_dir"
+          printf 'TF_PLUGIN_CACHE_DIR=%s\n' "$cache_dir" >> "$GITHUB_ENV"
+        fi
+        printf 'plugin-cache-dir=%s\n' "$cache_dir" >> "$GITHUB_OUTPUT"
+
+        if [[ -n "$INPUT_FILESYSTEM_MIRROR_DIR" ]]; then
+          if [[ ! -d "$INPUT_FILESYSTEM_MIRROR_DIR" ]]; then
+            echo "filesystem-mirror-dir does not exist: $INPUT_FILESYSTEM_MIRROR_DIR" >&2
+            exit 1
+          fi
+          cli_cfg="${RUNNER_TEMP}/h6opc-terraform.tfrc"
+          cat > "$cli_cfg" <<EOF
+        provider_installation {
+          filesystem_mirror {
+            path = "${INPUT_FILESYSTEM_MIRROR_DIR}"
+          }
+          direct {}
+        }
+        EOF
+          printf 'TF_CLI_CONFIG_FILE=%s\n' "$cli_cfg" >> "$GITHUB_ENV"
+        fi
+
+        terraform version

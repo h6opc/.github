@@ -1,0 +1,129 @@
+name: Reusable Go CI
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label (defaults to h6opc Linux ARC scale set).
+        required: false
+        default: h6opc-orbstack-amd64
+        type: string
+      working-directory:
+        description: Directory containing go.mod.
+        required: false
+        default: '.'
+        type: string
+      go-version:
+        description: Explicit Go version; leave empty to read go-version-file.
+        required: false
+        default: ''
+        type: string
+      go-version-file:
+        description: Path to go.mod or .go-version relative to repository root (ignored when go-version is set).
+        required: false
+        default: go.mod
+        type: string
+      cache:
+        description: Enable actions/setup-go cache (false by default because ARC runners mount persistent GOCACHE/GOMODCACHE).
+        required: false
+        default: false
+        type: boolean
+      vet:
+        description: Run go vet ./... before tests.
+        required: false
+        default: true
+        type: boolean
+      race:
+        description: Run default go test command with -race.
+        required: false
+        default: false
+        type: boolean
+      test-command:
+        description: Custom test command; overrides default go test when non-empty.
+        required: false
+        default: ''
+        type: string
+      build-command:
+        description: Optional build verification command executed after tests.
+        required: false
+        default: ''
+        type: string
+      timeout-minutes:
+        description: Job timeout in minutes.
+        required: false
+        default: 30
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go build and test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GIT_TERMINAL_PROMPT: '0'
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go (explicit version)
+        if: inputs.go-version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: ${{ inputs.cache }}
+
+      - name: Set up Go (version file)
+        if: inputs.go-version == ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: ${{ inputs.cache }}
+
+      - name: Download Go modules
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if go mod download; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              sleep 2
+            fi
+          done
+          exit 1
+
+      - name: Run go vet
+        if: inputs.vet
+        run: go vet ./...
+
+      - name: Run tests
+        env:
+          RACE_FLAG: ${{ inputs.race }}
+          CUSTOM_TEST_CMD: ${{ inputs.test-command }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$CUSTOM_TEST_CMD" ]]; then
+            bash -euo pipefail -c "$CUSTOM_TEST_CMD"
+          elif [[ "$RACE_FLAG" == "true" ]]; then
+            go test -mod=readonly -race ./...
+          else
+            go test -mod=readonly ./...
+          fi
+
+      - name: Run build command
+        if: inputs.build-command != ''
+        env:
+          BUILD_CMD: ${{ inputs.build-command }}
+        run: bash -euo pipefail -c "$BUILD_CMD"

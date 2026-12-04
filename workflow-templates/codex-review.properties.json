@@ -1,0 +1,8 @@
+{
+  "name": "h6opc Codex PR review",
+  "description": "Self-hosted Codex PR review triggered on opened, synchronize, reopened, @codex review comments, and workflow_dispatch.",
+  "iconName": "h6opc",
+  "categories": [
+    "Automation"
+  ]
+}

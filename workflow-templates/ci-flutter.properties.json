@@ -1,0 +1,11 @@
+{
+  "name": "h6opc Flutter CI",
+  "description": "Flutter pub get, dart analyze, tests, and optional Android/iOS debug builds on h6opc self-hosted runners.",
+  "iconName": "h6opc",
+  "categories": [
+    "Dart"
+  ],
+  "filePatterns": [
+    "pubspec\\.yaml$"
+  ]
+}

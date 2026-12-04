@@ -1,0 +1,39 @@
+name: Setup SOPS and age
+description: Install checksum-verified pinned sops and age binaries for h6opc workflows.
+
+inputs:
+  sops-version:
+    description: Pinned SOPS version to install.
+    required: false
+    default: '3.13.3'
+  install-age:
+    description: Whether to also ensure pinned age and age-keygen are installed.
+    required: false
+    default: 'true'
+  age-version:
+    description: Pinned age version to install when install-age is true.
+    required: false
+    default: '1.4.0'
+
+outputs:
+  sops-path:
+    description: Absolute path to the verified sops binary.
+    value: ${{ steps.install.outputs.sops-path }}
+  age-path:
+    description: Absolute path to the verified age binary (empty if install-age is false).
+    value: ${{ steps.install.outputs.age-path }}
+  helper-script:
+    description: Path to the bundled with-sops-env.sh scoped decryption helper.
+    value: ${{ github.action_path }}/with-sops-env.sh
+
+runs:
+  using: composite
+  steps:
+    - name: Install verified sops and age
+      id: install
+      shell: bash
+      env:
+        SOPS_VERSION: ${{ inputs.sops-version }}
+        INSTALL_AGE: ${{ inputs.install-age }}
+        AGE_VERSION: ${{ inputs.age-version }}
+      run: bash "${{ github.action_path }}/install.sh"

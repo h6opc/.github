@@ -1,0 +1,14 @@
+self-hosted-runner:
+  labels:
+    - h6opc-orbstack-amd64
+    - h6opc-orbstack-arm64
+    - h6opc-macos-arm64
+
+config-variables: null
+
+paths:
+  # actionlint 1.7.12 does not yet include GitHub Actions' reusable-workflow
+  # job.workflow_repository / job.workflow_sha context properties.
+  .github/workflows/codex-review.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

@@ -1,0 +1,11 @@
+{
+  "name": "h6opc Terraform CI",
+  "description": "Terraform fmt, init, validate, and optional read-only plan on h6opc self-hosted ARC runners.",
+  "iconName": "h6opc",
+  "categories": [
+    "Terraform"
+  ],
+  "filePatterns": [
+    "\\.tf$"
+  ]
+}

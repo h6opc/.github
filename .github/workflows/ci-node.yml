@@ -1,0 +1,153 @@
+name: Reusable Node CI
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label (defaults to h6opc Linux ARC scale set).
+        required: false
+        default: h6opc-orbstack-amd64
+        type: string
+      working-directory:
+        description: Directory containing package.json.
+        required: false
+        default: '.'
+        type: string
+      node-version:
+        description: Node.js version.
+        required: false
+        default: '22'
+        type: string
+      package-manager:
+        description: Package manager (npm, pnpm, yarn).
+        required: false
+        default: npm
+        type: string
+      install-command:
+        description: Custom install command; defaults to frozen-lockfile install for package-manager.
+        required: false
+        default: ''
+        type: string
+      lint-command:
+        description: Optional lint command.
+        required: false
+        default: ''
+        type: string
+      typecheck-command:
+        description: Optional typecheck command (for example npm run typecheck).
+        required: false
+        default: ''
+        type: string
+      test-command:
+        description: Test command executed in working-directory.
+        required: false
+        default: npm test
+        type: string
+      build-command:
+        description: Optional build command executed after tests.
+        required: false
+        default: ''
+        type: string
+      playwright-browsers:
+        description: Optional space-separated Playwright browser names (for example chromium) to install before tests.
+        required: false
+        default: ''
+        type: string
+      timeout-minutes:
+        description: Job timeout in minutes.
+        required: false
+        default: 30
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node build and test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      CI: 'true'
+      GIT_TERMINAL_PROMPT: '0'
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+
+      - name: Install dependencies
+        env:
+          PKG_MANAGER: ${{ inputs.package-manager }}
+          INSTALL_CMD: ${{ inputs.install-command }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$INSTALL_CMD" ]]; then
+            bash -euo pipefail -c "$INSTALL_CMD"
+            exit 0
+          fi
+          case "$PKG_MANAGER" in
+            npm)
+              if [[ -f package-lock.json ]]; then
+                npm ci
+              else
+                npm install
+              fi
+              ;;
+            pnpm)
+              corepack enable pnpm
+              pnpm install --frozen-lockfile
+              ;;
+            yarn)
+              corepack enable yarn
+              yarn install --frozen-lockfile
+              ;;
+            *)
+              echo "Unsupported package-manager: $PKG_MANAGER" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Install Playwright browsers
+        if: inputs.playwright-browsers != ''
+        env:
+          BROWSERS: ${{ inputs.playwright-browsers }}
+        run: |
+          set -euo pipefail
+          read -r -a browser_args <<< "$BROWSERS"
+          npx --no-install playwright install --with-deps "${browser_args[@]}" --only-shell
+
+      - name: Lint
+        if: inputs.lint-command != ''
+        env:
+          LINT_CMD: ${{ inputs.lint-command }}
+        run: bash -euo pipefail -c "$LINT_CMD"
+
+      - name: Typecheck
+        if: inputs.typecheck-command != ''
+        env:
+          TYPECHECK_CMD: ${{ inputs.typecheck-command }}
+        run: bash -euo pipefail -c "$TYPECHECK_CMD"
+
+      - name: Test
+        if: inputs.test-command != ''
+        env:
+          TEST_CMD: ${{ inputs.test-command }}
+        run: bash -euo pipefail -c "$TEST_CMD"
+
+      - name: Build
+        if: inputs.build-command != ''
+        env:
+          BUILD_CMD: ${{ inputs.build-command }}
+        run: bash -euo pipefail -c "$BUILD_CMD"

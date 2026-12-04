@@ -1,0 +1,181 @@
+name: Reusable Flutter CI
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Linux runner label for analyze, test, and Android debug builds (defaults to h6opc Linux ARC scale set).
+        required: false
+        default: h6opc-orbstack-amd64
+        type: string
+      macos-runner:
+        description: macOS arm64 runner label for optional iOS debug build verification.
+        required: false
+        default: h6opc-macos-arm64
+        type: string
+      working-directory:
+        description: Directory containing pubspec.yaml.
+        required: false
+        default: '.'
+        type: string
+      flutter-version:
+        description: Exact Flutter version to install via subosito/flutter-action (ignored when use-preinstalled-flutter is true).
+        required: false
+        default: ''
+        type: string
+      flutter-version-file:
+        description: Optional path to pubspec.yaml or FVM config file defining the Flutter version.
+        required: false
+        default: ''
+        type: string
+      channel:
+        description: Flutter release channel when flutter-version is empty.
+        required: false
+        default: stable
+        type: string
+      use-preinstalled-flutter:
+        description: Skip subosito/flutter-action and use the Flutter SDK preinstalled on the self-hosted runner.
+        required: false
+        default: false
+        type: boolean
+      run-analyze:
+        description: Run dart analyze.
+        required: false
+        default: true
+        type: boolean
+      run-tests:
+        description: Run Flutter unit/widget tests.
+        required: false
+        default: true
+        type: boolean
+      pre-test-command:
+        description: Optional setup command executed after pub get and before analyze/test.
+        required: false
+        default: ''
+        type: string
+      test-command:
+        description: Custom test command executed when run-tests is true.
+        required: false
+        default: flutter test
+        type: string
+      build-android-debug:
+        description: Run unsigned Android arm64 debug APK build on the Linux runner.
+        required: false
+        default: false
+        type: boolean
+      build-ios-debug:
+        description: Run unsigned iOS debug build on macos-runner.
+        required: false
+        default: false
+        type: boolean
+      timeout-minutes:
+        description: Job timeout in minutes.
+        required: false
+        default: 60
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-linux:
+    name: Flutter analyze and test (Linux)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter SDK
+        if: ${{ !inputs.use-preinstalled-flutter }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: ${{ inputs.channel }}
+          flutter-version: ${{ inputs.flutter-version }}
+          flutter-version-file: ${{ inputs.flutter-version-file }}
+          cache: false
+
+      - name: Fetch Dart and Flutter packages
+        run: |
+          set -euo pipefail
+          flutter --version
+          if [[ -f pubspec.lock ]]; then
+            flutter pub get --enforce-lockfile
+          else
+            flutter pub get
+          fi
+
+      - name: Run pre-test setup
+        if: inputs.pre-test-command != ''
+        env:
+          PRE_TEST_CMD: ${{ inputs.pre-test-command }}
+        run: bash -euo pipefail -c "$PRE_TEST_CMD"
+
+      - name: Run dart analyze
+        if: inputs.run-analyze
+        run: dart analyze
+
+      - name: Run Flutter tests
+        if: inputs.run-tests
+        env:
+          TEST_CMD: ${{ inputs.test-command }}
+        run: bash -euo pipefail -c "$TEST_CMD"
+
+      - name: Build unsigned Android debug APK
+        if: inputs.build-android-debug
+        run: flutter build apk --debug --target-platform android-arm64
+
+  flutter-ios:
+    name: Flutter iOS debug build (macOS)
+    if: >-
+      inputs.build-ios-debug
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ inputs.macos-runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter SDK
+        if: ${{ !inputs.use-preinstalled-flutter }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: ${{ inputs.channel }}
+          flutter-version: ${{ inputs.flutter-version }}
+          flutter-version-file: ${{ inputs.flutter-version-file }}
+          cache: false
+
+      - name: Fetch packages and build unsigned iOS debug app
+        env:
+          PRE_TEST_CMD: ${{ inputs.pre-test-command }}
+        run: |
+          set -euo pipefail
+          flutter --version
+          if [[ -f pubspec.lock ]]; then
+            flutter pub get --enforce-lockfile
+          else
+            flutter pub get
+          fi
+          if [[ -n "$PRE_TEST_CMD" ]]; then
+            bash -euo pipefail -c "$PRE_TEST_CMD"
+          fi
+          flutter build ios --debug --no-codesign

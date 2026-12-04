@@ -1,0 +1,71 @@
+# Helm values for Actions Runner Controller (gha-runner-scale-set) on OrbStack K8s.
+# Target organization: https://github.com/h6opc
+
+githubConfigUrl: https://github.com/h6opc
+githubConfigSecret: h6opc-arc-app
+runnerGroup: h6opc-local
+runnerScaleSetName: h6opc-orbstack-amd64
+minRunners: 1
+maxRunners: 4
+
+containerMode:
+  type: dind
+
+template:
+  spec:
+    securityContext:
+      supplementalGroups: [123]
+    containers:
+      - name: runner
+        image: h6opc-actions-runner:amd64-v1
+        imagePullPolicy: Never
+        command: [/home/runner/run.sh]
+        env:
+          - name: RUNNER_TOOL_CACHE
+            value: /ci-cache/actions-tools/linux-amd64
+          - name: GOCACHE
+            value: /ci-cache/go-build
+          - name: GOMODCACHE
+            value: /ci-cache/go-mod
+          - name: npm_config_cache
+            value: /ci-cache/npm
+          - name: PIP_CACHE_DIR
+            value: /ci-cache/pip
+          - name: PUB_CACHE
+            value: /ci-cache/pub/linux-amd64
+          - name: GRADLE_USER_HOME
+            value: /ci-cache/gradle/linux-amd64
+          - name: TF_PLUGIN_CACHE_DIR
+            value: /ci-cache/terraform-plugins/linux-amd64
+          - name: DOCKER_DEFAULT_PLATFORM
+            value: linux/amd64
+        volumeMounts:
+          - name: ci-cache
+            mountPath: /ci-cache/actions-tools/linux-amd64
+            subPath: actions-tools/linux-amd64
+          - name: ci-cache
+            mountPath: /ci-cache/go-build
+            subPath: go-build
+          - name: ci-cache
+            mountPath: /ci-cache/go-mod
+            subPath: go-mod
+          - name: ci-cache
+            mountPath: /ci-cache/npm
+            subPath: npm
+          - name: ci-cache
+            mountPath: /ci-cache/pip
+            subPath: pip
+          - name: ci-cache
+            mountPath: /ci-cache/pub/linux-amd64
+            subPath: pub/linux-amd64
+          - name: ci-cache
+            mountPath: /ci-cache/gradle/linux-amd64
+            subPath: gradle/linux-amd64
+          - name: ci-cache
+            mountPath: /ci-cache/terraform-plugins/linux-amd64
+            subPath: terraform-plugins/linux-amd64
+    volumes:
+      - name: ci-cache
+        hostPath:
+          path: /Volumes/H003-R04T-APFS/ci-cache
+          type: Directory

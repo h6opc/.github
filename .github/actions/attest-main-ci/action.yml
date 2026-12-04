@@ -1,0 +1,75 @@
+name: Attest main CI before release
+description: Verify checked-out commit SHA, main branch HEAD, and passing CI run before releasing.
+
+inputs:
+  github-token:
+    description: GitHub token with actions:read and contents:read permissions.
+    required: false
+    default: ${{ github.token }}
+  release-sha:
+    description: Expected 40-character commit SHA to release.
+    required: false
+    default: ${{ github.event.workflow_run.head_sha || github.sha }}
+  ci-run-id:
+    description: Optional workflow run ID of the passing CI run (defaults to workflow_run.id when triggered by workflow_run).
+    required: false
+    default: ${{ github.event.workflow_run.id || '' }}
+  ci-workflow-path:
+    description: Expected repository-relative CI workflow file path (for example .github/workflows/ci.yml).
+    required: false
+    default: .github/workflows/ci.yml
+  branch:
+    description: Target release branch name.
+    required: false
+    default: main
+  allowed-events:
+    description: Comma-separated CI trigger events allowed to authorize a release.
+    required: false
+    default: push,workflow_dispatch
+  require-branch-head:
+    description: Skip (or fail) when the target branch has advanced past release-sha.
+    required: false
+    default: 'true'
+  fail-on-superseded:
+    description: Exit non-zero instead of outputting should-release=false when branch HEAD has moved.
+    required: false
+    default: 'false'
+  verify-git-head:
+    description: Verify that git rev-parse HEAD in the workspace equals release-sha.
+    required: false
+    default: 'true'
+
+outputs:
+  should-release:
+    description: "'true' when all attestation checks pass and the commit is eligible to release."
+    value: ${{ steps.attest.outputs.should-release }}
+  release-sha:
+    description: Attested 40-character release commit SHA.
+    value: ${{ steps.attest.outputs.release-sha }}
+  main-head-sha:
+    description: Current HEAD SHA of the target branch on GitHub.
+    value: ${{ steps.attest.outputs.main-head-sha }}
+  ci-run-id:
+    description: Attested passing CI workflow run ID.
+    value: ${{ steps.attest.outputs.ci-run-id }}
+  reason:
+    description: Machine-readable outcome reason (ok, superseded).
+    value: ${{ steps.attest.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Attest SHA and passing CI run
+      id: attest
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ATTEST_RELEASE_SHA: ${{ inputs.release-sha }}
+        ATTEST_CI_RUN_ID: ${{ inputs.ci-run-id }}
+        ATTEST_CI_WORKFLOW_PATH: ${{ inputs.ci-workflow-path }}
+        ATTEST_BRANCH: ${{ inputs.branch }}
+        ATTEST_ALLOWED_EVENTS: ${{ inputs.allowed-events }}
+        ATTEST_REQUIRE_BRANCH_HEAD: ${{ inputs.require-branch-head }}
+        ATTEST_FAIL_ON_SUPERSEDED: ${{ inputs.fail-on-superseded }}
+        ATTEST_VERIFY_GIT_HEAD: ${{ inputs.verify-git-head }}
+      run: python3 -I "${{ github.action_path }}/attest.py"

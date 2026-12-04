@@ -1,0 +1,11 @@
+{
+  "name": "h6opc Go CI",
+  "description": "Go vet, test, and build verification on h6opc self-hosted ARC runners.",
+  "iconName": "h6opc",
+  "categories": [
+    "Go"
+  ],
+  "filePatterns": [
+    "go\\.mod$"
+  ]
+}

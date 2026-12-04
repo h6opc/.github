@@ -1,0 +1,8 @@
+{
+  "name": "h6opc Serial Release",
+  "description": "Merge-to-main serial release skeleton with CI/SHA attestation, pinned SOPS setup, and non-canceling concurrency.",
+  "iconName": "h6opc",
+  "categories": [
+    "Deployment"
+  ]
+}

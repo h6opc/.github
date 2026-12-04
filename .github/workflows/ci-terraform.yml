@@ -1,0 +1,138 @@
+name: Reusable Terraform CI
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label (defaults to h6opc Linux ARC scale set).
+        required: false
+        default: h6opc-orbstack-amd64
+        type: string
+      working-directories:
+        description: Newline- or comma-separated Terraform root directories to validate.
+        required: false
+        default: '.'
+        type: string
+      terraform-version:
+        description: Exact Terraform version.
+        required: false
+        default: '1.15.8'
+        type: string
+      fmt-check:
+        description: Run terraform fmt -check -recursive on each directory.
+        required: false
+        default: true
+        type: boolean
+      validate:
+        description: Run terraform init (-backend=false when plan is false) and terraform validate.
+        required: false
+        default: true
+        type: boolean
+      plan:
+        description: Run read-only terraform plan -lock=false and append summary to GITHUB_STEP_SUMMARY (requires backend credentials).
+        required: false
+        default: false
+        type: boolean
+      lockfile-readonly:
+        description: Pass -lockfile=readonly to terraform init when .terraform.lock.hcl exists.
+        required: false
+        default: true
+        type: boolean
+      plugin-cache-dir:
+        description: Optional Terraform plugin cache directory (defaults to runner TF_PLUGIN_CACHE_DIR if already set).
+        required: false
+        default: ''
+        type: string
+      timeout-minutes:
+        description: Job timeout in minutes.
+        required: false
+        default: 25
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform fmt and validate
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: '0'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: Configure Terraform plugin cache
+        shell: bash
+        env:
+          INPUT_PLUGIN_CACHE_DIR: ${{ inputs.plugin-cache-dir }}
+        run: |
+          set -euo pipefail
+          cache_dir="${INPUT_PLUGIN_CACHE_DIR:-${TF_PLUGIN_CACHE_DIR:-}}"
+          if [[ -n "$cache_dir" ]]; then
+            mkdir -p "$cache_dir"
+            printf 'TF_PLUGIN_CACHE_DIR=%s\n' "$cache_dir" >> "$GITHUB_ENV"
+          fi
+          terraform version
+
+      - name: Check formatting, validate, and optional read-only plan
+        shell: bash
+        env:
+          WORKING_DIRS: ${{ inputs.working-directories }}
+          RUN_FMT: ${{ inputs.fmt-check }}
+          RUN_VALIDATE: ${{ inputs.validate }}
+          RUN_PLAN: ${{ inputs.plan }}
+          LOCKFILE_READONLY: ${{ inputs.lockfile-readonly }}
+        run: |
+          set -euo pipefail
+          mapfile -t dirs < <(printf '%s\n' "$WORKING_DIRS" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$')
+          if [[ "${#dirs[@]}" -eq 0 ]]; then
+            echo "No Terraform working directories specified." >&2
+            exit 1
+          fi
+
+          for dir in "${dirs[@]}"; do
+            if [[ ! -d "$dir" ]]; then
+              echo "Terraform directory not found: $dir" >&2
+              exit 1
+            fi
+            echo "::group::Terraform check: $dir"
+            if [[ "$RUN_FMT" == "true" ]]; then
+              terraform -chdir="$dir" fmt -check -diff -recursive
+            fi
+            if [[ "$RUN_VALIDATE" == "true" || "$RUN_PLAN" == "true" ]]; then
+              init_args=(-input=false)
+              if [[ "$RUN_PLAN" != "true" ]]; then
+                init_args+=(-backend=false)
+              fi
+              if [[ "$LOCKFILE_READONLY" == "true" && -f "$dir/.terraform.lock.hcl" ]]; then
+                init_args+=(-lockfile=readonly)
+              fi
+              terraform -chdir="$dir" init "${init_args[@]}"
+            fi
+            if [[ "$RUN_VALIDATE" == "true" ]]; then
+              terraform -chdir="$dir" validate
+            fi
+            if [[ "$RUN_PLAN" == "true" ]]; then
+              plan_out="$RUNNER_TEMP/tf-plan-$(printf '%s' "$dir" | tr '/.' '__').txt"
+              terraform -chdir="$dir" plan -lock=false -input=false -no-color | tee "$plan_out"
+              {
+                printf '### Terraform plan (`%s`)\n\n```text\n' "$dir"
+                tail -n 120 "$plan_out"
+                printf '\n```\n\n'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::endgroup::"
+          done

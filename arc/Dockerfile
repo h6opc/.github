@@ -15,7 +15,7 @@ USER root
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      build-essential ca-certificates clang cmake curl docker-buildx docker-compose-v2 docker.io \
+      acl build-essential ca-certificates clang cmake curl docker-buildx docker-compose-v2 docker.io \
       dpkg-dev file gh git git-lfs gnupg jq ninja-build nodejs npm openssh-client openssl \
       pkg-config python3 python3-venv rsync sudo unzip xz-utils zip \
     && case "${TARGETARCH}" in \

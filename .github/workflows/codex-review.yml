@@ -322,6 +322,20 @@ jobs:
           cp "$RUNNER_TEMP/codex-review/files.txt" "$FILES_FILE"
           node .codex-review-source/.github/scripts/codex-review/prompt.mjs .codex-review/prompt.md
 
+      - name: Ensure setfacl is available for drop-sudo
+        if: >-
+          steps.prepare.outputs.too_large == 'false'
+          && steps.prepare.outputs.diff_bytes != '0'
+          && inputs.safety-strategy == 'drop-sudo'
+          && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v setfacl >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends acl
+          fi
+
       - name: Run Codex
         id: codex
         if: steps.prepare.outputs.too_large == 'false' && steps.prepare.outputs.diff_bytes != '0'

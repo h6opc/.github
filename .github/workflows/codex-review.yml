@@ -78,6 +78,16 @@ on:
         required: false
         default: drop-sudo
         type: string
+      sandbox:
+        description: >-
+          Codex sandbox mode (read-only, workspace-write, or danger-full-access).
+          Defaults to danger-full-access because h6opc-orbstack-amd64 runs amd64
+          containers under Apple Silicon OrbStack where x86_64 seccomp BPF
+          installation returns EINVAL; drop-sudo and the ephemeral ARC pod still
+          isolate privileges and API credentials.
+        required: false
+        default: danger-full-access
+        type: string
       allow-bot-users:
         description: Optional comma-separated trusted GitHub App bot usernames allowed to invoke codex-action.
         required: false
@@ -350,7 +360,7 @@ jobs:
           effort: ${{ inputs.effort }}
           codex-version: ${{ inputs.codex-version }}
           codex-home: ${{ runner.temp }}/codex-home
-          permission-profile: ':read-only'
+          sandbox: ${{ inputs.sandbox }}
           safety-strategy: ${{ inputs.safety-strategy }}
           allow-bot-users: ${{ inputs.allow-bot-users }}
 

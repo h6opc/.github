@@ -11,8 +11,8 @@ Repositories are organized into explicit layers with single-purpose ownership an
 | **Foundation** | [`.github`](https://github.com/h6opc/.github) | Public org-wide reusable workflows, composite actions, starter templates, and OrbStack ARC runner definitions. |
 | **Layer 0 · Packages (`pkg`)** | `models-player`, `forge-picker`, `infra-globe`, `tf-providers` | Reusable frontend ESM SDK packages and custom Terraform providers / release CLIs. |
 | **Layer 1 · External Releases (`releases`)** | `release` | Package mirroring, signing, and Volcengine TOS repository indexing for external upstreams and third-party packages. |
-| **Layer 2 · Cloud Infrastructure (`infra`)** | `infra` | Shared Volcengine, AliCloud, and Google cloud foundations, TLS renewal, DNS, and TOS remote state outputs. |
-| **Layer 3 · Platform Deployment (`deployment`)** | `deployment` | Path-scoped rolling host deployments for GizClaw environments, TiKV, Coturn relays, and observability stacks. |
+| **Layer 2 · Cloud Infrastructure (`infra`)** | `infra` | Shared Volcengine, AliCloud, and Google cloud foundations, TLS renewal, DNS, and SOPS-encrypted Org Variable outputs. |
+| **Layer 3 · Platform Deployment (`deployment`)** | `deployment` | Path-scoped rolling host deployments for GizClaw environments, TiKV, Coturn relays, and observability stacks using orphan state branches. |
 | **Layer 4 · Business & Product** | `forge`, `litelink-app`, `litelink-server`, `litelink-website`, `litelink-wxmp`, `h106`, `gizregistry`, `h6infra`, `gizlet-mirror` | Co-located product source, deployments, and configuration resources with merge-to-`main` automated delivery. |
 
 ## Engineering & CI/CD Standards

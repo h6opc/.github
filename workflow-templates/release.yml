@@ -1,6 +1,8 @@
 name: Release
 
-# Serial merge-to-main release / deployment template.
+# Serial merge-to-main release / deployment template (for script/CLI delivery repos).
+# For Terraform repositories using an orphan terraform-state branch and CAS checkpoint,
+# start from workflow-templates/release-terraform.yml instead.
 # Verifies that the exact commit SHA is the current default-branch HEAD and has
 # a passing CI run before decrypting scoped SOPS credentials and deploying.
 

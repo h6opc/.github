@@ -1,9 +1,13 @@
-# Helm values for Actions Runner Controller (gha-runner-scale-set) on OrbStack K8s.
+# Helm values for Actions Runner Controller (gha-runner-scale-set 0.15.1) on OrbStack K8s.
 # Target organization: https://github.com/h6opc
+
+controllerServiceAccount:
+  name: arc-gha-rs-controller
+  namespace: arc-systems
 
 githubConfigUrl: https://github.com/h6opc
 githubConfigSecret: h6opc-arc-app
-runnerGroup: h6opc-local
+runnerGroup: Default
 runnerScaleSetName: h6opc-orbstack-amd64
 minRunners: 1
 maxRunners: 4
@@ -13,6 +17,7 @@ containerMode:
 
 template:
   spec:
+    automountServiceAccountToken: false
     securityContext:
       supplementalGroups: [123]
     containers:
@@ -20,52 +25,56 @@ template:
         image: h6opc-actions-runner:amd64-v1
         imagePullPolicy: Never
         command: [/home/runner/run.sh]
+        envFrom:
+          - configMapRef:
+              name: idy-ci-cache
         env:
           - name: RUNNER_TOOL_CACHE
             value: /ci-cache/actions-tools/linux-amd64
-          - name: GOCACHE
-            value: /ci-cache/go-build
-          - name: GOMODCACHE
-            value: /ci-cache/go-mod
-          - name: npm_config_cache
-            value: /ci-cache/npm
-          - name: PIP_CACHE_DIR
-            value: /ci-cache/pip
           - name: PUB_CACHE
             value: /ci-cache/pub/linux-amd64
           - name: GRADLE_USER_HOME
             value: /ci-cache/gradle/linux-amd64
+          - name: PLAYWRIGHT_BROWSERS_PATH
+            value: /ci-cache/playwright/linux-amd64
           - name: TF_PLUGIN_CACHE_DIR
             value: /ci-cache/terraform-plugins/linux-amd64
           - name: DOCKER_DEFAULT_PLATFORM
             value: linux/amd64
+          - name: BAZELRC
+            value: /etc/idy-ci.bazelrc
+        resources:
+          requests:
+            ephemeral-storage: 8Gi
+          limits:
+            ephemeral-storage: 32Gi
         volumeMounts:
           - name: ci-cache
-            mountPath: /ci-cache/actions-tools/linux-amd64
-            subPath: actions-tools/linux-amd64
+            mountPath: /ci-cache
+          - name: bazelrc
+            mountPath: /etc/idy-ci.bazelrc
+            subPath: bazel.bazelrc
+            readOnly: true
           - name: ci-cache
-            mountPath: /ci-cache/go-build
-            subPath: go-build
+            mountPath: /home/runner/.cargo/registry
+            subPath: cargo/registry
           - name: ci-cache
-            mountPath: /ci-cache/go-mod
-            subPath: go-mod
+            mountPath: /home/runner/.cargo/git
+            subPath: cargo/git
           - name: ci-cache
-            mountPath: /ci-cache/npm
-            subPath: npm
-          - name: ci-cache
-            mountPath: /ci-cache/pip
-            subPath: pip
-          - name: ci-cache
-            mountPath: /ci-cache/pub/linux-amd64
-            subPath: pub/linux-amd64
-          - name: ci-cache
-            mountPath: /ci-cache/gradle/linux-amd64
-            subPath: gradle/linux-amd64
-          - name: ci-cache
-            mountPath: /ci-cache/terraform-plugins/linux-amd64
-            subPath: terraform-plugins/linux-amd64
+            mountPath: /home/runner/.cache/bazel/distdir
+            subPath: bazel/distdir
+          - name: runner-shm
+            mountPath: /dev/shm
     volumes:
       - name: ci-cache
         hostPath:
           path: /Volumes/H003-R04T-APFS/ci-cache
           type: Directory
+      - name: bazelrc
+        configMap:
+          name: idy-ci-bazel-firmwares-v7
+      - name: runner-shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi

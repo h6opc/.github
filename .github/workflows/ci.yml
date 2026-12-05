@@ -83,4 +83,7 @@ jobs:
 
       - name: Run Python unit tests
         shell: bash
-        run: python3 -I -m unittest discover -s .github/actions/attest-main-ci/tests -v
+        run: |
+          set -euo pipefail
+          python3 -I -m unittest discover -s .github/actions/attest-main-ci/tests -v
+          python3 -I -m unittest discover -s .github/actions/terraform-state/tests -v

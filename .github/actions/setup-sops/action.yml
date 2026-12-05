@@ -25,6 +25,9 @@ outputs:
   helper-script:
     description: Path to the bundled with-sops-env.sh scoped decryption helper.
     value: ${{ github.action_path }}/with-sops-env.sh
+  var-helper-script:
+    description: Path to the bundled decrypt-sops-var.sh helper for SOPS-encrypted Org Variables.
+    value: ${{ github.action_path }}/decrypt-sops-var.sh
 
 runs:
   using: composite

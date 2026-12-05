@@ -1,0 +1,129 @@
+name: Terraform Orphan State Branch (SOPS + CAS)
+description: Fetch, SOPS-seal, verify, and CAS fast-forward Terraform state on a dedicated orphan branch.
+
+inputs:
+  command:
+    description: Subcommand to execute (none, fetch, prepare, commit). Use 'none' to only expose script-path.
+    required: false
+    default: none
+  repository:
+    description: Target owner/repo (defaults to github.repository).
+    required: false
+    default: ${{ github.repository }}
+  branch:
+    description: Orphan state branch name (for example terraform-state or terraform-state/gizclaw-prod).
+    required: false
+    default: terraform-state
+  roots:
+    description: Comma- or newline-separated root mappings (path or local_dir=branch_dir) for fetch/prepare.
+    required: false
+    default: ''
+  recipients:
+    description: Comma-separated canonical SOPS age1... public key recipient(s) enforced on seal and commit.
+    required: false
+    default: age1en6t9q8hypafh5qfkf5m47z45rtcm9h2j2jntfamgtuusxpy93mskhpgq6
+  origin-file:
+    description: Path to checkpoint-origin.json written by fetch and read by prepare.
+    required: false
+    default: ''
+  baseline-dir:
+    description: Optional directory to save original fetched *.tfstate.sops before apply.
+    required: false
+    default: ''
+  bundle-dir:
+    description: Bundle directory written by prepare or read by commit.
+    required: false
+    default: ''
+  extra-files:
+    description: Optional comma- or newline-separated public JSON mappings (local_path=branch_path) for prepare.
+    required: false
+    default: ''
+  commit-message:
+    description: Commit message recorded when sealing/committing state.
+    required: false
+    default: ''
+  release-sha:
+    description: Optional 40-char source commit SHA recorded in checkpoint metadata.
+    required: false
+    default: ''
+  allow-bootstrap:
+    description: Allow fetch when the orphan state branch does not yet exist on GitHub.
+    required: false
+    default: 'false'
+  allow-missing:
+    description: Allow fetch when a root has no existing terraform.tfstate.sops on the branch yet.
+    required: false
+    default: 'false'
+  github-token:
+    description: GitHub token (contents:read for fetch, contents:write for commit; leave empty for prepare).
+    required: false
+    default: ''
+
+outputs:
+  script-path:
+    description: Absolute path to state_branch.py.
+    value: ${{ github.action_path }}/state_branch.py
+  origin-sha:
+    description: Fetched origin commit SHA on the state branch (empty on bootstrap).
+    value: ${{ steps.run.outputs.origin-sha }}
+  commit-sha:
+    description: Committed or unchanged state branch HEAD SHA from commit.
+    value: ${{ steps.run.outputs.commit-sha }}
+  changed:
+    description: "'true' when commit advanced the state branch, 'false' when tree was unchanged."
+    value: ${{ steps.run.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run terraform-state command
+      id: run
+      if: inputs.command != 'none'
+      shell: bash
+      env:
+        TFSTATE_COMMAND: ${{ inputs.command }}
+        TFSTATE_REPO: ${{ inputs.repository }}
+        TFSTATE_BRANCH: ${{ inputs.branch }}
+        TFSTATE_ROOTS: ${{ inputs.roots }}
+        TFSTATE_RECIPIENTS: ${{ inputs.recipients }}
+        TFSTATE_ORIGIN_FILE: ${{ inputs.origin-file }}
+        TFSTATE_BASELINE_DIR: ${{ inputs.baseline-dir }}
+        TFSTATE_BUNDLE_DIR: ${{ inputs.bundle-dir }}
+        TFSTATE_EXTRA_FILES: ${{ inputs.extra-files }}
+        TFSTATE_COMMIT_MESSAGE: ${{ inputs.commit-message }}
+        TFSTATE_RELEASE_SHA: ${{ inputs.release-sha }}
+        TFSTATE_ALLOW_BOOTSTRAP: ${{ inputs.allow-bootstrap }}
+        TFSTATE_ALLOW_MISSING: ${{ inputs.allow-missing }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        script="${{ github.action_path }}/state_branch.py"
+        case "$TFSTATE_COMMAND" in
+          fetch)
+            args=(fetch --repo "$TFSTATE_REPO" --branch "$TFSTATE_BRANCH" --roots "$TFSTATE_ROOTS")
+            [[ -n "$TFSTATE_ORIGIN_FILE" ]] && args+=(--origin-file "$TFSTATE_ORIGIN_FILE")
+            [[ -n "$TFSTATE_BASELINE_DIR" ]] && args+=(--baseline-dir "$TFSTATE_BASELINE_DIR")
+            [[ -n "$TFSTATE_RECIPIENTS" ]] && args+=(--recipients "$TFSTATE_RECIPIENTS")
+            [[ "$TFSTATE_ALLOW_BOOTSTRAP" == "true" ]] && args+=(--allow-bootstrap)
+            [[ "$TFSTATE_ALLOW_MISSING" == "true" ]] && args+=(--allow-missing)
+            python3 -I "$script" "${args[@]}"
+            ;;
+          prepare)
+            unset GH_TOKEN
+            args=(prepare --origin-file "$TFSTATE_ORIGIN_FILE" --recipients "$TFSTATE_RECIPIENTS" --out "$TFSTATE_BUNDLE_DIR")
+            [[ -n "$TFSTATE_ROOTS" ]] && args+=(--roots "$TFSTATE_ROOTS")
+            [[ -n "$TFSTATE_BASELINE_DIR" ]] && args+=(--baseline-dir "$TFSTATE_BASELINE_DIR")
+            [[ -n "$TFSTATE_EXTRA_FILES" ]] && args+=(--extra-files "$TFSTATE_EXTRA_FILES")
+            [[ -n "$TFSTATE_COMMIT_MESSAGE" ]] && args+=(--message "$TFSTATE_COMMIT_MESSAGE")
+            [[ -n "$TFSTATE_RELEASE_SHA" ]] && args+=(--release-sha "$TFSTATE_RELEASE_SHA")
+            python3 -I "$script" "${args[@]}"
+            ;;
+          commit)
+            args=(commit --bundle "$TFSTATE_BUNDLE_DIR" --repo "$TFSTATE_REPO" --branch "$TFSTATE_BRANCH" --recipients "$TFSTATE_RECIPIENTS")
+            python3 -I "$script" "${args[@]}"
+            ;;
+          *)
+            echo "Unsupported terraform-state command: $TFSTATE_COMMAND" >&2
+            exit 2
+            ;;
+        esac

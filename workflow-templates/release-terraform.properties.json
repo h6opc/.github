@@ -1,0 +1,8 @@
+{
+  "name": "h6opc Terraform Orphan-State Release",
+  "description": "Three-stage serial Terraform release using backend local, SOPS-sealed orphan terraform-state branch, and isolated CAS checkpoint job.",
+  "iconName": "h6opc",
+  "categories": [
+    "Deployment"
+  ]
+}

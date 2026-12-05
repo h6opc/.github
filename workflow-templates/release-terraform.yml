@@ -1,0 +1,156 @@
+name: Release (Terraform)
+
+# Three-stage serial Terraform release template following kb/terraform-ci-state.html:
+#   1. deploy     (contents: read)  - attest main CI, fetch + decrypt orphan state,
+#                                     decrypt repo SOPS & optional encrypted Org Vars,
+#                                     run plan gate + apply, seal state bundle artifact.
+#   2. checkpoint (contents: write) - zero SOPS_AGE_KEY / zero cloud credentials;
+#                                     verify SOPS binary envelope + recipient policy
+#                                     and CAS fast-forward refs/heads/terraform-state.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [$default-branch]
+  workflow_dispatch:
+    inputs:
+      ci-run-id:
+        description: Optional ID of a passing main CI run to release.
+        required: false
+        default: ''
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Attest, apply, and seal state
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_branch == '$default-branch'
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: h6opc-orbstack-amd64
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      apply_started: ${{ steps.apply.outputs.apply-started || 'false' }}
+      release_sha: ${{ steps.attest.outputs.release-sha }}
+    steps:
+      - name: Check out verified revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Attest passing main CI and branch HEAD
+        id: attest
+        uses: h6opc/.github/.github/actions/attest-main-ci@v1
+        with:
+          github-token: ${{ github.token }}
+          release-sha: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ci-run-id: ${{ inputs.ci-run-id || github.event.workflow_run.id }}
+          ci-workflow-path: .github/workflows/ci.yml
+          branch: $default-branch
+
+      - name: Set up pinned Terraform
+        if: steps.attest.outputs.should-release == 'true'
+        uses: h6opc/.github/.github/actions/setup-terraform@v1
+
+      - name: Set up pinned SOPS and age
+        id: sops
+        if: steps.attest.outputs.should-release == 'true'
+        uses: h6opc/.github/.github/actions/setup-sops@v1
+
+      - name: Fetch and decrypt orphan Terraform state
+        id: fetch_state
+        if: steps.attest.outputs.should-release == 'true'
+        uses: h6opc/.github/.github/actions/terraform-state@v1
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        with:
+          command: fetch
+          branch: terraform-state
+          # Replace with your Terraform root mapping(s), e.g. terraform/prod=prod
+          roots: terraform=.
+          origin-file: ${{ runner.temp }}/checkpoint-origin.json
+          baseline-dir: ${{ runner.temp }}/before-apply
+          github-token: ${{ github.token }}
+
+      - name: Plan, gate, and apply
+        id: apply
+        if: steps.attest.outputs.should-release == 'true'
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ steps.attest.outputs.release-sha }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          SOPS_HELPER: ${{ steps.sops.outputs.helper-script }}
+          SOPS_VAR_HELPER: ${{ steps.sops.outputs.var-helper-script }}
+        run: |
+          set -euo pipefail
+          # Example:
+          #   "$SOPS_VAR_HELPER" INFRA_EXAMPLE_SOPS "$RUNNER_TEMP/infra.auto.tfvars.json"
+          #   "$SOPS_HELPER" .github/secrets/prod.json.sops -- bash scripts/plan-and-gate.sh
+          #   echo "apply-started=true" >> "$GITHUB_OUTPUT"
+          #   "$SOPS_HELPER" .github/secrets/prod.json.sops -- bash scripts/apply-and-verify.sh "$RELEASE_SHA"
+          echo "::error::Replace the placeholder Terraform apply step in .github/workflows/release.yml before enabling releases."
+          exit 1
+
+      - name: Seal updated state into checkpoint bundle
+        if: always() && steps.apply.outputs.apply-started == 'true'
+        uses: h6opc/.github/.github/actions/terraform-state@v1
+        with:
+          command: prepare
+          origin-file: ${{ runner.temp }}/checkpoint-origin.json
+          baseline-dir: ${{ runner.temp }}/before-apply
+          bundle-dir: ${{ runner.temp }}/state-bundle
+          release-sha: ${{ steps.attest.outputs.release-sha }}
+
+      - name: Upload encrypted checkpoint bundle (90-day recovery receipt)
+        if: always() && steps.apply.outputs.apply-started == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: terraform-checkpoint-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/state-bundle
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Scrub local plaintext state and decrypted files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . -name 'terraform.tfstate*' -delete
+          rm -rf "${RUNNER_TEMP}/before-apply" "${RUNNER_TEMP}/state-bundle" "${RUNNER_TEMP}/checkpoint-origin.json"
+
+  checkpoint:
+    name: CAS fast-forward orphan state branch
+    needs: deploy
+    if: always() && needs.deploy.outputs.apply_started == 'true'
+    runs-on: h6opc-orbstack-amd64
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download encrypted checkpoint bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: terraform-checkpoint-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/state-bundle
+
+      - name: Verify SOPS envelope and CAS commit state branch
+        uses: h6opc/.github/.github/actions/terraform-state@v1
+        with:
+          command: commit
+          branch: terraform-state
+          bundle-dir: ${{ runner.temp }}/state-bundle
+          github-token: ${{ github.token }}

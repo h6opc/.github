@@ -51,7 +51,10 @@ jobs:
       pull_request_number: ${{ inputs.pull_request_number }}
       head_sha: ${{ inputs.head_sha }}
       focus: ${{ inputs.focus }}
+      # Path to this repository's SOPS JSON file containing OPENAI_API_KEY
+      # (encrypted with the canonical h6opc age public key; path chosen per repo).
+      openai-key-sops-path: .github/secrets/codex.json.sops
       # Describe what this repository builds/deploys and which risks matter most.
       review-instructions: ''
     secrets:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}

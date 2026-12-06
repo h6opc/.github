@@ -127,7 +127,7 @@ jobs:
 
           # 1. Verify with-sops-env.sh via setup-sops helper-script output
           SOPS_AGE_KEY="$priv_key" "$HELPER_SCRIPT" "$tmp_dir/secret.json.sops" -- \
-            bash -c 'test "$TEST_TOKEN" = "smoke-ok-42" && test -z "${SOPS_AGE_KEY:-}"'
+            python3 -c 'import os; assert os.environ.get("TEST_TOKEN") == "smoke-ok-42" and "SOPS_AGE_KEY" not in os.environ'
 
           # 2. Verify decrypt-sops-var.sh via setup-sops var-helper-script output
           SMOKE_SOPS_VAR="$(cat "$tmp_dir/secret.json.sops")" \

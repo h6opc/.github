@@ -24,10 +24,10 @@ outputs:
     value: ${{ steps.install.outputs.age-path }}
   helper-script:
     description: Path to the bundled with-sops-env.sh scoped decryption helper.
-    value: ${{ github.action_path }}/with-sops-env.sh
+    value: ${{ steps.install.outputs.helper-script }}
   var-helper-script:
     description: Path to the bundled decrypt-sops-var.sh helper for SOPS-encrypted Org Variables.
-    value: ${{ github.action_path }}/decrypt-sops-var.sh
+    value: ${{ steps.install.outputs.var-helper-script }}
 
 runs:
   using: composite
@@ -36,7 +36,8 @@ runs:
       id: install
       shell: bash
       env:
+        ACTION_PATH: ${{ github.action_path }}
         SOPS_VERSION: ${{ inputs.sops-version }}
         INSTALL_AGE: ${{ inputs.install-age }}
         AGE_VERSION: ${{ inputs.age-version }}
-      run: bash "${{ github.action_path }}/install.sh"
+      run: bash "${ACTION_PATH}/install.sh"

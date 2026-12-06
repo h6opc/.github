@@ -270,6 +270,33 @@ class StateBranchTests(unittest.TestCase):
                 if saved is not None:
                     os.environ['SOPS_AGE_KEY'] = saved
 
+    def test_sops_encrypt_binary_isolates_config_and_cwd(self):
+        captured = {}
+
+        class FakeProc:
+            returncode = 0
+            stdout = make_fake_envelope()
+            stderr = b''
+
+        def fake_run(cmd, *, cwd=None, env=None, capture_output=False, check=False):
+            captured['cmd'] = cmd
+            captured['cwd'] = cwd
+            captured['env'] = env
+            return FakeProc()
+
+        orig_run = sb.subprocess.run
+        sb.subprocess.run = fake_run
+        try:
+            out = sb.sops_encrypt_binary(b'{"version":4}\n', [CANONICAL_RECIPIENT], sops_bin='/usr/bin/sops')
+        finally:
+            sb.subprocess.run = orig_run
+
+        self.assertEqual(out, make_fake_envelope())
+        self.assertEqual(captured['cmd'][:4], ['/usr/bin/sops', '--config', os.devnull, 'encrypt'])
+        self.assertEqual(captured['cwd'], os.path.dirname(captured['cmd'][-1]))
+        self.assertNotIn('SOPS_AGE_KEY', captured['env'])
+        self.assertNotIn('GH_TOKEN', captured['env'])
+
 
 if __name__ == '__main__':
     unittest.main()

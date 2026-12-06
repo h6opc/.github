@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   checkCheckoutPersistCredentials,
+  checkCompositeActionOutputs,
   checkSecretLeaks,
   checkUsesPinning,
 } from './validate-repo.mjs';
@@ -49,4 +50,26 @@ test('checkSecretLeaks flags PEM keys, age secret keys, and tokens', () => {
   assert.equal(checkSecretLeaks('-----BEGIN OPENSSH PRIVATE KEY-----', 'bad.txt').length, 1);
   assert.equal(checkSecretLeaks('AGE-SECRET-KEY-1ABCDEFGHIJKLMNOPQRSTUVWXYZ012345', 'bad.txt').length, 1);
   assert.equal(checkSecretLeaks('ghp_1234567890abcdefghij123456', 'bad.txt').length, 1);
+});
+
+test('checkCompositeActionOutputs rejects github.action_path under outputs but allows it in runs', () => {
+  const ok = [
+    'outputs:',
+    '  helper-script:',
+    '    value: ${{ steps.install.outputs.helper-script }}',
+    'runs:',
+    '  using: composite',
+    '  steps:',
+    '    - run: bash "${{ github.action_path }}/install.sh"',
+  ].join('\n');
+  assert.deepEqual(checkCompositeActionOutputs(ok, 'ok/action.yml'), []);
+
+  const bad = [
+    'outputs:',
+    '  helper-script:',
+    '    value: ${{ github.action_path }}/with-sops-env.sh',
+    'runs:',
+    '  using: composite',
+  ].join('\n');
+  assert.equal(checkCompositeActionOutputs(bad, 'bad/action.yml').length, 1);
 });

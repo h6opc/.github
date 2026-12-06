@@ -87,3 +87,68 @@ jobs:
           set -euo pipefail
           python3 -I -m unittest discover -s .github/actions/attest-main-ci/tests -v
           python3 -I -m unittest discover -s .github/actions/terraform-state/tests -v
+
+      - name: Test setup-sops composite action outputs
+        id: sops
+        uses: ./.github/actions/setup-sops
+
+      - name: Test terraform-state composite action outputs
+        id: tfstate
+        uses: ./.github/actions/terraform-state
+        with:
+          command: none
+
+      - name: Verify composite action script outputs and SOPS helpers end-to-end
+        shell: bash
+        env:
+          SOPS_PATH: ${{ steps.sops.outputs.sops-path }}
+          AGE_PATH: ${{ steps.sops.outputs.age-path }}
+          HELPER_SCRIPT: ${{ steps.sops.outputs.helper-script }}
+          VAR_HELPER_SCRIPT: ${{ steps.sops.outputs.var-helper-script }}
+          STATE_SCRIPT: ${{ steps.tfstate.outputs.script-path }}
+        run: |
+          set -euo pipefail
+          for path in "$SOPS_PATH" "$AGE_PATH" "$HELPER_SCRIPT" "$VAR_HELPER_SCRIPT"; do
+            [[ -n "$path" && -x "$path" ]] || { echo "Expected executable action output, got: $path" >&2; exit 1; }
+          done
+          [[ -n "$STATE_SCRIPT" && -f "$STATE_SCRIPT" ]] || { echo "Expected state_branch.py output, got: $STATE_SCRIPT" >&2; exit 1; }
+
+          tmp_dir="$(mktemp -d "$RUNNER_TEMP/composite-smoke.XXXXXXXX")"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          chmod 700 "$tmp_dir"
+
+          age-keygen -o "$tmp_dir/age.key" 2>/dev/null
+          pub_key="$(grep -m1 '^# public key:' "$tmp_dir/age.key" | awk '{print $NF}')"
+          priv_key="$(grep -m1 '^AGE-SECRET-KEY-' "$tmp_dir/age.key")"
+
+          printf '{"TEST_TOKEN":"smoke-ok-42"}\n' > "$tmp_dir/plain.json"
+          "$SOPS_PATH" --config /dev/null encrypt --age "$pub_key" \
+            --input-type json --output-type json "$tmp_dir/plain.json" > "$tmp_dir/secret.json.sops"
+
+          # 1. Verify with-sops-env.sh via setup-sops helper-script output
+          SOPS_AGE_KEY="$priv_key" "$HELPER_SCRIPT" "$tmp_dir/secret.json.sops" -- \
+            bash -c 'test "$TEST_TOKEN" = "smoke-ok-42" && test -z "${SOPS_AGE_KEY:-}"'
+
+          # 2. Verify decrypt-sops-var.sh via setup-sops var-helper-script output
+          SMOKE_SOPS_VAR="$(cat "$tmp_dir/secret.json.sops")" \
+            SOPS_AGE_KEY="$priv_key" \
+            "$VAR_HELPER_SCRIPT" SMOKE_SOPS_VAR "$tmp_dir/var-out.json"
+          python3 -c 'import json, sys; assert json.load(open(sys.argv[1])) == {"TEST_TOKEN": "smoke-ok-42"}' "$tmp_dir/var-out.json"
+
+          # 3. Verify state_branch.py encrypt/decrypt works inside a repo with a restrictive .sops.yaml
+          mkdir -p "$tmp_dir/fake-repo"
+          printf 'creation_rules:\n  - path_regex: ^\\.github/secrets/.*\\.sops$\n    age: %s\n' "$pub_key" > "$tmp_dir/fake-repo/.sops.yaml"
+          (
+            cd "$tmp_dir/fake-repo"
+            SOPS_AGE_KEY="$priv_key" python3 - "$STATE_SCRIPT" "$pub_key" "$SOPS_PATH" <<'PY'
+          import importlib.util, sys
+          spec = importlib.util.spec_from_file_location("state_branch", sys.argv[1])
+          sb = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(sb)
+          plain = b'{"version":4,"serial":1,"resources":[]}\n'
+          sealed = sb.sops_encrypt_binary(plain, [sys.argv[2]], sops_bin=sys.argv[3])
+          sb.validate_sops_binary_envelope(sealed, [sys.argv[2]])
+          assert sb.sops_decrypt_binary(sealed, sops_bin=sys.argv[3]) == plain
+          print("state_branch.py encrypt/decrypt with restrictive .sops.yaml OK")
+          PY
+          )

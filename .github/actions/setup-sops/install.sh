@@ -139,7 +139,10 @@ if [[ "$INSTALL_AGE" == "true" ]]; then
   age_path="$(install_age)"
 fi
 
+action_dir="${ACTION_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)}"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   printf 'sops-path=%s\n' "$sops_path" >> "$GITHUB_OUTPUT"
   printf 'age-path=%s\n' "$age_path" >> "$GITHUB_OUTPUT"
+  printf 'helper-script=%s/with-sops-env.sh\n' "$action_dir" >> "$GITHUB_OUTPUT"
+  printf 'var-helper-script=%s/decrypt-sops-var.sh\n' "$action_dir" >> "$GITHUB_OUTPUT"
 fi

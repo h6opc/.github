@@ -84,6 +84,30 @@ export function checkSecretLeaks(content, relPath) {
   return errors;
 }
 
+export function checkCompositeActionOutputs(content, relPath) {
+  const errors = [];
+  const lines = content.split(/\r?\n/);
+  let inOutputs = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    if (/^outputs\s*:/.test(line)) {
+      inOutputs = true;
+      continue;
+    }
+    if (/^[A-Za-z0-9_-]+\s*:/.test(line)) {
+      inOutputs = false;
+      continue;
+    }
+    if (inOutputs && /\bgithub\.action_path\b/.test(line)) {
+      errors.push(
+        `${relPath}:${i + 1}: composite action outputs must not reference github.action_path (it evaluates to empty in outputs; emit from a step into GITHUB_OUTPUT instead)`,
+      );
+    }
+  }
+  return errors;
+}
+
 export function validateRepository(rootDir) {
   const errors = [];
   const files = walkFiles(rootDir);
@@ -107,6 +131,9 @@ export function validateRepository(rootDir) {
     if (isWorkflow || isAction || isTemplate) {
       errors.push(...checkUsesPinning(text, rel, { allowH6opcTags: isTemplate }));
       errors.push(...checkCheckoutPersistCredentials(text, rel));
+    }
+    if (isAction) {
+      errors.push(...checkCompositeActionOutputs(text, rel));
     }
 
     if (rel !== '.github/scripts/ci/test.mjs' && rel !== '.github/scripts/ci/validate-repo.mjs') {

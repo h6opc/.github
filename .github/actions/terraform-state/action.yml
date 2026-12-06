@@ -62,7 +62,7 @@ inputs:
 outputs:
   script-path:
     description: Absolute path to state_branch.py.
-    value: ${{ github.action_path }}/state_branch.py
+    value: ${{ steps.resolve.outputs.script-path }}
   origin-sha:
     description: Fetched origin commit SHA on the state branch (empty on bootstrap).
     value: ${{ steps.run.outputs.origin-sha }}
@@ -76,11 +76,21 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Resolve bundled state_branch.py path
+      id: resolve
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        printf 'script-path=%s/state_branch.py\n' "$ACTION_PATH" >> "$GITHUB_OUTPUT"
+
     - name: Run terraform-state command
       id: run
       if: inputs.command != 'none'
       shell: bash
       env:
+        ACTION_PATH: ${{ github.action_path }}
         TFSTATE_COMMAND: ${{ inputs.command }}
         TFSTATE_REPO: ${{ inputs.repository }}
         TFSTATE_BRANCH: ${{ inputs.branch }}
@@ -97,7 +107,7 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -euo pipefail
-        script="${{ github.action_path }}/state_branch.py"
+        script="${ACTION_PATH}/state_branch.py"
         case "$TFSTATE_COMMAND" in
           fetch)
             args=(fetch --repo "$TFSTATE_REPO" --branch "$TFSTATE_BRANCH" --roots "$TFSTATE_ROOTS")

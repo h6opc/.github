@@ -348,7 +348,8 @@ def sops_decrypt_binary(raw_sops_bytes, *, sops_bin):
     try:
         os.chmod(tf_path, 0o600)
         proc = subprocess.run(
-            [sops_bin, 'decrypt', '--input-type', 'json', '--output-type', 'binary', tf_path],
+            [sops_bin, '--config', os.devnull, 'decrypt', '--input-type', 'json', '--output-type', 'binary', tf_path],
+            cwd=os.path.dirname(tf_path),
             env=env,
             capture_output=True,
             check=False,
@@ -375,6 +376,8 @@ def sops_encrypt_binary(plain_bytes, recipients, *, sops_bin):
         proc = subprocess.run(
             [
                 sops_bin,
+                '--config',
+                os.devnull,
                 'encrypt',
                 '--age',
                 ','.join(recipients),
@@ -384,6 +387,7 @@ def sops_encrypt_binary(plain_bytes, recipients, *, sops_bin):
                 'json',
                 tf_path,
             ],
+            cwd=os.path.dirname(tf_path),
             env=env,
             capture_output=True,
             check=False,

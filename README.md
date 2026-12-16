@@ -26,7 +26,7 @@ Reference reusable workflows and composite actions through the stable major tag 
 
 ### 1. Codex PR Review
 
-Copy [`workflow-templates/codex-review.yml`](workflow-templates/codex-review.yml) into `.github/workflows/codex-review.yml` (or pick **h6opc Codex PR review** from **Actions → New workflow**). In line with the organization's single-secret rule (`SOPS_AGE_KEY` is the sole GitHub Org Secret), store `OPENAI_API_KEY` in a repository SOPS JSON file encrypted with the canonical `h6opc` age public key:
+Copy [`workflow-templates/codex-review.yml`](workflow-templates/codex-review.yml) into `.github/workflows/codex-review.yml` (or pick **h6opc Codex PR review** from **Actions → New workflow**). No OpenAI API key or SOPS secret is required; self-hosted ARC runners inject `CODEX_RESPONSES_API_ENDPOINT` from the cluster environment:
 
 ```yaml
 jobs:
@@ -47,10 +47,7 @@ jobs:
       pull_request_number: ${{ inputs.pull_request_number }}
       head_sha: ${{ inputs.head_sha }}
       focus: ${{ inputs.focus }}
-      openai-key-sops-path: .github/secrets/codex.json.sops
       review-instructions: 'Describe your repository contracts and high-risk areas.'
-    secrets:
-      SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
 ```
 
 Security invariants of `codex-review.yml`:
@@ -58,7 +55,7 @@ Security invariants of `codex-review.yml`:
 - External fork PRs opened by non-writers do not trigger automatic reviews; a maintainer with write access can explicitly request one by commenting `@codex review` (optionally followed by focus instructions).
 - Quoted occurrences of `@codex review` inside fenced code blocks, indented code, block quotes, or inline code spans are ignored.
 - `@mentions` in Codex output are neutralized before publishing PR reviews and Check Runs.
-- Decrypts `OPENAI_API_KEY` inside the review job from `inputs.openai-key-sops-path` at trusted `base_tip_sha` using `secrets.SOPS_AGE_KEY` (direct `secrets.OPENAI_API_KEY` also remains supported for callers outside `h6opc`).
+- Routes requests through the self-hosted runner's masked `CODEX_RESPONSES_API_ENDPOINT` environment variable with no stored OpenAI API key.
 
 ### 2. Language Build & Test Workflows
 

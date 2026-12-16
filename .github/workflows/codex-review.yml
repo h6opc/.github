@@ -64,7 +64,7 @@ on:
         default: ''
         type: string
       openai-key-sops-path:
-        description: Optional repository-relative *.json.sops file containing OPENAI_API_KEY (alternative to passing OPENAI_API_KEY secret directly).
+        description: Deprecated legacy input (ignored; self-hosted runner uses CODEX_RESPONSES_API_ENDPOINT).
         required: false
         default: ''
         type: string
@@ -95,10 +95,10 @@ on:
         type: string
     secrets:
       OPENAI_API_KEY:
-        description: OpenAI API key passed directly by the caller (optional if openai-key-sops-path + SOPS_AGE_KEY are supplied).
+        description: Deprecated legacy secret (ignored; self-hosted runner uses CODEX_RESPONSES_API_ENDPOINT).
         required: false
       SOPS_AGE_KEY:
-        description: Age secret key used to decrypt openai-key-sops-path when OPENAI_API_KEY is not passed directly.
+        description: Deprecated legacy secret (ignored; self-hosted runner uses CODEX_RESPONSES_API_ENDPOINT).
         required: false
     outputs:
       conclusion:
@@ -226,9 +226,6 @@ jobs:
         shell: bash
         env:
           FETCH_TOKEN: ${{ github.token }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          OPENAI_KEY_SOPS_PATH: ${{ inputs.openai-key-sops-path }}
         run: |
           set -euo pipefail
           fail() {
@@ -237,9 +234,10 @@ jobs:
             exit 1
           }
 
-          if [[ -z "$OPENAI_API_KEY" && ( -z "$OPENAI_KEY_SOPS_PATH" || -z "$SOPS_AGE_KEY" ) ]]; then
-            fail "Caller must provide secrets.OPENAI_API_KEY or both inputs.openai-key-sops-path and secrets.SOPS_AGE_KEY."
+          if [[ -z "${CODEX_RESPONSES_API_ENDPOINT:-}" ]]; then
+            fail "Runner environment is missing CODEX_RESPONSES_API_ENDPOINT."
           fi
+          echo "::add-mask::$CODEX_RESPONSES_API_ENDPOINT"
 
           out="$RUNNER_TEMP/codex-review"
           git_dir="$RUNNER_TEMP/codex-review-pr.git"
@@ -279,7 +277,7 @@ jobs:
             echo "merge_base_sha=$merge_base"
             echo "diff_bytes=$bytes"
             echo "too_large=$too_large"
-            echo "needs_sops=$([[ -z "$OPENAI_API_KEY" ]] && echo true || echo false)"
+            echo "responses_api_endpoint=$CODEX_RESPONSES_API_ENDPOINT"
           } >> "$GITHUB_OUTPUT"
           echo "Prepared diff $merge_base..$head ($bytes bytes, $(wc -l < "$out/files.txt" | tr -d ' ') files)."
 
@@ -304,17 +302,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-
-      - name: Decrypt SOPS OpenAI API key
-        id: sops_key
-        if: steps.prepare.outputs.too_large == 'false' && steps.prepare.outputs.diff_bytes != '0' && steps.prepare.outputs.needs_sops == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEY_FILE: ${{ inputs.openai-key-sops-path }}
-          TRUSTED_REF: ${{ steps.prepare.outputs.base_tip_sha }}
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-        run: bash .codex-review-source/.github/scripts/codex-review/decrypt-openai-key.sh
 
       - name: Write review prompt
         if: steps.prepare.outputs.too_large == 'false' && steps.prepare.outputs.diff_bytes != '0'
@@ -352,7 +339,8 @@ jobs:
         continue-on-error: true
         uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY || steps.sops_key.outputs.key }}
+          openai-api-key: magpie
+          responses-api-endpoint: ${{ steps.prepare.outputs.responses_api_endpoint }}
           prompt-file: ${{ github.workspace }}/.codex-review/prompt.md
           output-file: ${{ env.RESULT_FILE }}
           output-schema-file: ${{ github.workspace }}/.codex-review-source/.github/scripts/codex-review/review-output-schema.json
